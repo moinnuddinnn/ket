@@ -1,0 +1,73 @@
+namespace ket
+
+// One bounded, Content-Length framed request per connection.
+fn request(fd: std.os.Fd, port: u64) -> Reply needs { std.os.Libc, std.sys.Fs } fails { std.os.Errno, std.Malformed } {
+    let b: Vec<u8> = []
+    let chunk = Vec.filled(4096u64, 0u8)
+    let cut = 0u64
+    let size = 0u64
+    let method = ""
+    let path = ""
+    loop {
+        if std.os.term_poll(fd.borrow().raw_fd(), std.os.POLLIN, 5000) <= 0 { return problem(408, "timeout") }
+        let n = std.os.recv(fd, mut chunk)?
+        if n == 0 { return problem(400, "incomplete request") }
+        for i in 0..n {
+            b.push(chunk[i])
+            let len = b.len()
+            if cut == 0 {
+                if len > 8192 { return problem(413, "headers too large") }
+                if len < 4 || b[len-4] != 13 || b[len-3] != 10 || b[len-2] != 13 || b[len-1] != 10 { continue }
+                cut = len
+                let headers = std.text.from_utf8(b.slice(0, cut-4))?.split("\r\n")
+                if headers.len() == 0 { return problem(400, "empty headers") }
+                let line = headers[0].split(" ")
+                if line.len() != 3 || line[2] != "HTTP/1.1" { return problem(400, "expected HTTP/1.1") }
+                method = line[0].clone()
+                path = line[1].clone()
+                let host = false
+                let length = false
+                for j in 1..headers.len() {
+                    let h = std.text.ascii_lower_str(headers[j])
+                    let sep = h.find(":") ?? 0
+                    if sep == 0 { return problem(400, "invalid header") }
+                    let key = h[0..sep].trim()
+                    let val = h[sep+1..h.len()].trim()
+                    if key == "host" {
+                        if host || (val != "127.0.0.1:$port" && val != "localhost:$port") { return problem(403, "local host required") }
+                        host = true
+                    }
+                    if key == "origin" || key == "transfer-encoding" || key == "expect" { return problem(403, "unsupported header") }
+                    if key == "content-length" {
+                        if length { return problem(400, "duplicate length") }
+                        length = true
+                        size = std.num.parse_u64(val) ?? std.u64.MAX
+                        if size > 1048576 { return problem(413, "invalid body size") }
+                    }
+                }
+                if !host { return problem(400, "host required") }
+            }
+            if len == cut + size {
+                let body = std.text.from_utf8(b.slice(cut, len))?
+                return dispatch(method, path, body)
+            }
+        }
+    }
+}
+
+fn respond(fd: std.os.Fd, port: u64) needs { std.os.Libc, std.sys.Fs } fails { std.os.Errno } {
+    let r = request(fd, port) ?? problem(400, "invalid request")
+    let reason = if r.status < 400 { "OK" } else { "Error" }
+    std.os.send_all(fd, "HTTP/1.1 ${r.status} $reason\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: ${r.body.len()}\r\n\r\n${r.body}")?
+}
+
+fn serve(port: u64) needs { std.os.Libc, std.sys.Fs, std.sys.Stdio } fails { std.os.Errno } {
+    let listener = std.os.tcp_listen(2130706433, port.to_u16(), 32)?
+    defer { std.os.close(move listener)? }
+    std.sys.Stdio.eprintln("Ket listening on http://127.0.0.1:$port")
+    loop {
+        let client = std.os.accept(listener)?
+        try { respond(client, port)? } catch { _ => std.sys.Stdio.eprintln("client disconnected") }
+        std.os.close(move client)?
+    }
+}

@@ -1,0 +1,36 @@
+namespace ket
+
+test "collection API validates names and preserves existing data" {
+    provide { std.sys.MemFs } {
+        let spec = "{\"dimensions\":2}"
+        assert dispatch("PUT", "/collections/..", spec).status == 400
+        assert dispatch("PUT", "/collections/a", "{}").status == 400
+        assert dispatch("PUT", "/collections/a", spec).status == 201
+        assert dispatch("PUT", "/collections/a", spec).status == 409
+        assert dispatch("GET", "/collections", "").body == "[\"a\"]"
+    }
+}
+
+test "record lifecycle persists across requests" {
+    provide { std.sys.MemFs } {
+        assert dispatch("PUT", "/collections/b", "{\"dimensions\":2}").status == 201
+        let url = "/collections/b/records"
+        let body = "{\"vector\":[3,4],\"title\":\"a\",\"tag\":\"ml\"}"
+        assert dispatch("POST", url, body).status == 201
+        assert dispatch("PUT", "$url/0", "{}").status == 400
+        assert dispatch("GET", "$url/0", "").status == 200
+        assert dispatch("DELETE", "$url/0", "").status == 200
+        assert dispatch("GET", "$url/0", "").status == 404
+        assert dispatch("POST", url, body).body == "{\"id\":1}"
+    }
+}
+
+test "API rejects invalid search requests" {
+    provide { std.sys.MemFs } {
+        assert dispatch("PUT", "/collections/c", "{\"dimensions\":2}").status == 201
+        let url = "/collections/c/search"
+        assert dispatch("POST", url, "{\"vector\":[0,0],\"k\":1}").status == 400
+        assert dispatch("POST", url, "{\"vector\":[1,0],\"k\":1}").body == "[]"
+        assert dispatch("POST", url, "bad").status == 400
+    }
+}

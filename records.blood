@@ -1,8 +1,9 @@
 namespace ket
 
+@derive(std.Json)
 pub struct Record { vector: Vec<f64>, title: str, tag: str, live: bool }
 pub struct Index { name: str, dim: u64, rows: Vec<Record> }
-@derive(Copy)
+@derive(Copy, std.Json)
 pub struct Hit { id: u64, score: f64 }
 
 pub fn collection(name: str, dim: u64) -> Index {

@@ -1,9 +1,6 @@
 namespace ket
 
-pub fn main() needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { std.sys.IoError, std.Malformed, NotFound } {
-    if std.sys.Env.arg(0) is .Some(cmd) {
-        if cmd == "bench" { benchmark()?; return }
-    }
+fn demo() needs { std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError, std.Malformed, NotFound } {
     let scratch = create(2)
     if !insert(mut scratch, [1.0, 0.0]) { fail std.Malformed { at: 0 } }
     let initial = search(scratch, [1.0, 0.0], 1)?
@@ -25,4 +22,51 @@ pub fn main() needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Clock } fa
         let id = hits[i].id
         std.sys.Stdio.write_out("${restored.name} / ${restored.rows[id].title}  id=$id cosine=${hits[i].score}\n")?
     }
+}
+
+fn arg(i: u64) -> str needs { std.sys.Env } {
+    if std.sys.Env.arg(i) is .Some(value) { return value.clone() }
+    ""
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Clock, std.os.Libc } fails { std.sys.IoError, std.Malformed, NotFound, std.os.Errno } {
+    let cmd = arg(0)
+    if cmd == "" || cmd == "demo" { demo()?; return 0 }
+    if cmd == "bench" { benchmark()?; return 0 }
+    if cmd == "serve" {
+        let port = if arg(1) == "" { 8080u64 } else { std.num.parse_u64(arg(2)) ?? 0 }
+        if (arg(1) != "" && arg(1) != "--port") || port == 0 || port > 65535 || arg(3) != "" {
+            std.sys.Stdio.eprintln("usage: ket serve [--port 8080]")
+            return 2
+        }
+        serve(port)?
+        return 0
+    }
+    if cmd != "--help" && cmd != "collections" && !valid_name(arg(1)) {
+        std.sys.Stdio.eprintln("Expected a collection name with 1-64 letters, digits, underscores or hyphens.")
+        return 2
+    }
+    let base = "/collections/${arg(1)}"
+    let id = arg(2)
+    let r = match cmd {
+        "collections" => dispatch("GET", "/collections", ""),
+        "create" => {
+            let dim = std.num.parse_u64(arg(3)) ?? 0
+            if arg(2) != "--dimensions" { return 2 }
+            dispatch("PUT", base, "{\"dimensions\":$dim}")
+        },
+        "insert" => dispatch("POST", "$base/records", arg(2)),
+        "search" => dispatch("POST", "$base/search", arg(2)),
+        "get" => dispatch("GET", "$base/records/$id", ""),
+        "update" => dispatch("PUT", "$base/records/$id", arg(3)),
+        "delete" => dispatch("DELETE", "$base/records/$id", ""),
+        _ => {
+            std.sys.Stdio.eprintln("ket serve [--port N] | collections | create NAME --dimensions D | insert/search NAME JSON | get/delete NAME ID | update NAME ID JSON | demo | bench")
+            if cmd == "--help" { return 0 }
+            return 2
+        }
+    }
+    std.sys.Stdio.write_out("${r.body}\n")?
+    if r.status >= 400 { return 1 }
+    0
 }

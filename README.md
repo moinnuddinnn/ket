@@ -1,4 +1,52 @@
-# Ket | 0.5.0
+# Ket | 0.6.0
+
+## Local CLI and HTTP server (Linux)
+
+Build with Blood 0.0.28 and Clang 16+. Run from the project directory.
+
+    blood build --release
+    ./ket create docs --dimensions 2
+    ./ket insert docs '{"vector":[3,4],"title":"Gradient descent","tag":"ml"}'
+    ./ket search docs '{"vector":[1,0],"k":3}'
+    ./ket get docs 0
+    ./ket update docs 0 '{"vector":[1,0],"title":"Revised","tag":"ml"}'
+    ./ket collections
+    ./ket serve --port 8080
+
+In another terminal, query the same collection via HTTP.
+
+    curl -sS http://127.0.0.1:8080/health
+    curl -sS -H 'Content-Type: application/json' -d '{"vector":[1,0],"k":3}' http://127.0.0.1:8080/collections/docs/search
+
+Stop the server with Ctrl+C. Run ./ket delete docs 0 to remove the example.
+Use ./ket --help for syntax. The demo and bench commands are still available.
+
+| Request | Input or result |
+|---|---|
+| GET /health | JSON health flag |
+| GET /collections | Sorted names |
+| PUT /collections/{name} | {"dimensions":2} creates a new collection |
+| POST /collections/{name}/records | Same vector, title and tag JSON as insert. Returns ID |
+| GET /collections/{name}/records/{id} | Normalized record |
+| PUT /collections/{name}/records/{id} | Full replacement as for insert |
+| DELETE /collections/{name}/records/{id} | Removes the ID |
+| POST /collections/{name}/search | Same JSON as search. Returns exact cosine hits |
+
+Both interfaces use ket-data/ relative to the working directory. Names allow
+1–64 ASCII letters, digits, hyphens or underscores. Dimensions are 1–65536.
+Queries accept k up to 1000. Each write replaces a whole snapshot. Use one
+writer and stop the server before making CLI changes. The demo papers.ket
+is separate. HNSW and SQ8 are library APIs only.
+
+Development server for trusted local use only. No authentication or TLS.
+Any local process can modify data. Do not expose via a proxy. It handles
+one HTTP/1.1 request per connection, one client at a time. Use Content-Length,
+up to 1 MiB body and 8 KiB headers. Chunked transfer, Expect and Origin
+headers are refused. Host must be localhost or 127.0.0.1 with the port.
+Slow clients can block other requests.
+
+Run python3 tests/smoke.py after building to exercise both interfaces across
+a server restart in a temporary directory. Python is only used for this test.
 
 An in-memory vector index in Blood. Supply numeric embeddings from any model.
 The demo uses hand-written vectors so it needs no model or dataset.
