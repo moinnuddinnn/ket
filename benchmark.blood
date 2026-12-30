@@ -9,6 +9,18 @@ fn sample(mut seed: u64) -> Vec<f64> {
     v
 }
 
+fn overlap(answers: Vec<Vec<Hit>>, truth: Vec<Vec<Hit>>) -> u64 {
+    let matches = 0u64
+    for i in 0..answers.len() {
+        for j in 0..answers[i].len() {
+            for t in 0..truth[i].len() {
+                if answers[i][j].id == truth[i][t].id { matches = matches + 1 }
+            }
+        }
+    }
+    matches
+}
+
 pub fn benchmark() needs { std.sys.Stdio, std.sys.Clock } fails { std.Malformed, std.sys.IoError } {
     let seed = 12345u64
     let db = create(32)
@@ -30,14 +42,18 @@ pub fn benchmark() needs { std.sys.Stdio, std.sys.Clock } fails { std.Malformed,
         let begin = std.sys.Clock.now()
         for i in 0..queries.len() { answers.push(approximate(graph, queries[i], 10, widths[w])?) }
         let elapsed = std.sys.Clock.now() - begin
-        let matches = 0u64
-        for i in 0..queries.len() {
-            for j in 0..answers[i].len() {
-                for t in 0..10 {
-                    if answers[i][j].id == truth[i][t].id { matches = matches + 1 }
-                }
-            }
-        }
+        let matches = overlap(answers, truth)
         std.sys.Stdio.write_out("ef=${widths[w]} recall@10=$matches/1000 us/query=${elapsed / 100000}\n")?
     }
+    let before = std.sys.Clock.now()
+    let packed = quantize(db)
+    let ready = std.sys.Clock.now()
+    let rows = packed.ids.len()
+    let bytes = packed.codes.len()
+    let answers: Vec<Vec<Hit>> = []
+    for i in 0..queries.len() { answers.push(search8(packed, queries[i], 10)?) }
+    let duration = std.sys.Clock.now() - ready
+    let found = overlap(answers, truth)
+    std.sys.Stdio.write_out("SQ8 f64_bytes=${rows * db.dim * 8} code_bytes=$bytes with_ids_and_norms=${bytes + rows * 16}\n")?
+    std.sys.Stdio.write_out("SQ8 build_us=${(ready - before) / 1000} recall@10=$found/1000 us/query=${duration / 100000}\n")?
 }

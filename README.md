@@ -1,4 +1,4 @@
-# Ket | 0.4.0
+# Ket | 0.5.0
 
 An in-memory vector index in Blood. Supply numeric embeddings from any model.
 The demo uses hand-written vectors so it needs no model or dataset.
@@ -100,3 +100,27 @@ development run measured 118 ms to build and 35 microseconds per exact query.
 
 These single-run timings vary with hardware and load. Measure on your own
 embeddings before choosing a width. Exact search can win on small datasets.
+
+## 8-bit scalar quantization (SQ8)
+
+    let packed = quantize(db)
+    let hits = search8(packed, query, 10)?
+
+Each live row is scaled by its largest absolute component, rounded to signed
+levels from -127 to 127 and stored with a bias of 127 in a flat byte array.
+The row scale cancels in cosine similarity. Search scans all codes with a
+full-precision query and applies the reciprocal code norm. Scores and rankings
+are approximate. Equal scores retain the lower original ID.
+
+This standalone snapshot holds no f64 vectors, tags or titles. Rebuild after
+changes or loading a .ket file. Use the original index for metadata and tag
+filters. Keeping both indexes costs extra memory. HNSW and the on-disk format
+still use full precision.
+
+The same bench command compares SQ8 against exact search. On the seeded
+2,000 x 32 fixture it recovered 993 of 1,000 top-ten IDs. A release run took
+60 microseconds/query versus 53 for exact search. These timings vary by host.
+The f64 coordinates occupy 512,000 bytes versus 64,000 for codes alone.
+Including one u64 ID and one f64 reciprocal norm per row gives 96,000 bytes
+of array payload. These counts exclude spare capacity, headers and allocator
+overhead. They do not measure process RAM or disk size.

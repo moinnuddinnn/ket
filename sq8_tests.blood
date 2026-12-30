@@ -1,0 +1,61 @@
+namespace ket
+
+test "SQ8 endpoints and zero" {
+    let db = create(3)
+    assert insert(mut db, [-2.0, 0.0, 2.0])
+    let s = quantize(db)
+    assert s.codes.len() == 3
+    assert s.codes[0] == 0 && s.codes[1] == 127 && s.codes[2] == 254
+    let hits = search8(s, [1.0, 0.0, -1.0], 5)?
+    assert hits.len() == 1 && hits[0].score < -0.999999
+}
+
+test "SQ8 empty and malformed queries" {
+    let s = quantize(create(2))
+    assert search8(s, [0.0, 1.0], 3)?.len() == 0
+    let zero = try { search8(s, [0.0, 0.0], 1)?; false } catch { std.Malformed { .. } => true }
+    let wrong = try { search8(s, [1.0], 2)?; false } catch { std.Malformed { .. } => true }
+    assert zero && wrong
+}
+
+test "SQ8 deleted slots take no space and ties keep original IDs" {
+    let db = create(2)
+    assert insert(mut db, [1.0, 0.0])
+    assert insert(mut db, [0.0, 1.0])
+    assert insert(mut db, [0.0, 2.0])
+    assert remove(mut db, 0)
+    let s = quantize(db)
+    assert s.codes.len() == 4
+    assert search8(s, [0.0, 1.0], 0)?.len() == 0
+    let hits = search8(s, [0.0, 1.0], 8)?
+    assert hits.len() == 2 && hits[0].id == 1 && hits[1].id == 2
+}
+
+test "SQ8 snapshot independent of later updates" {
+    let db = create(2)
+    assert insert(mut db, [1.0, 0.0])
+    let old = quantize(db)
+    assert update(mut db, 0, [-1.0, 0.0], "", "")
+    assert search8(old, [1.0, 0.0], 1)?[0].score > 0.99
+    assert search8(quantize(db), [1.0, 0.0], 1)?[0].score < -0.99
+}
+
+test "SQ8 seeded recall and score error" {
+    let seed = 12345u64
+    let db = create(32)
+    for i in 0..100 { assert insert(mut db, sample(mut seed)) }
+    let s = quantize(db)
+    let exact: Vec<Vec<Hit>> = []
+    let approx: Vec<Vec<Hit>> = []
+    for i in 0..10 {
+        let q = sample(mut seed)
+        exact.push(search(db, q, 10)?)
+        approx.push(search8(s, q, 10)?)
+        assert approx[i].len() == 10
+        for j in 0..10 {
+            let delta = exact[i][j].score - approx[i][j].score
+            assert delta > -0.01 && delta < 0.01
+        }
+    }
+    assert overlap(approx, exact) >= 95
+}

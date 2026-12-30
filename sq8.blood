@@ -1,0 +1,45 @@
+namespace ket
+
+// Dense live rows. Each row has one original ID and one reciprocal code norm.
+// The per-row quantization scale cancels out in cosine similarity.
+pub struct SQ8 { dim: u64, codes: Vec<u8>, ids: Vec<u64>, inv: Vec<f64> }
+
+pub fn quantize(db: Index) -> SQ8 {
+    let out = SQ8 { dim: db.dim, codes: [], ids: [], inv: [] }
+    for id in 0..db.rows.len() {
+        if !db.rows[id].live { continue }
+        let peak = 0.0
+        for j in 0..db.dim {
+            let x = db.rows[id].vector[j]
+            if x > peak { peak = x }
+            if -x > peak { peak = -x }
+        }
+        // Valid Ket rows are normalized. At least one code has magnitude 127.
+        let norm = 0.0
+        for j in 0..db.dim {
+            let z = std.f64.round((db.rows[id].vector[j] / peak) * 127.0)
+            out.codes.push((z + 127.0).to_u64().to_u8())
+            norm = norm + z * z
+        }
+        out.ids.push(id)
+        out.inv.push(1.0 / std.f64.sqrt(norm))
+    }
+    out
+}
+
+pub fn search8(index: SQ8, x: Vec<f64>, k: u64) -> Vec<Hit> fails { std.Malformed } {
+    let q = unit(x, index.dim)
+    if q.len() == 0 { fail std.Malformed { at: 0 } }
+    let best: Vec<Hit> = []
+    if k == 0 { return best }
+    for i in 0..index.ids.len() {
+        let offset = i * index.dim
+        let dot = 0.0
+        for j in 0..index.dim {
+            let z = index.codes[offset + j].to_u64().to_f64() - 127.0
+            dot = dot + z * q[j]
+        }
+        offer(mut best, Hit { id: index.ids[i], score: dot * index.inv[i] }, k)
+    }
+    best
+}
