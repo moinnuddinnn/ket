@@ -1,0 +1,53 @@
+namespace ket
+
+// Scale first to avoid overflow or underflow when squaring coordinates.
+fn unit(x: Vec<f64>, dim: u64) -> Vec<f64> {
+    if x.len() != dim { return [] }
+    let scale = 0.0
+    for i in 0..dim {
+        if !std.f64.is_finite(x[i]) { return [] }
+        if x[i] > scale { scale = x[i] }
+        if -x[i] > scale { scale = -x[i] }
+    }
+    if scale == 0.0 { return [] }
+    let sum = 0.0
+    for i in 0..dim {
+        let v = x[i] / scale
+        sum = sum + v * v
+    }
+    let norm = std.f64.sqrt(sum)
+    let out: Vec<f64> = []
+    for i in 0..dim { out.push((x[i] / scale) / norm) }
+    out
+}
+
+pub fn search(db: Index, x: Vec<f64>, k: u64) -> Vec<Hit> fails { std.Malformed } {
+    ranked(db, x, k, .None)?
+}
+
+pub fn ranked(db: Index, x: Vec<f64>, k: u64, tag: Option<str>) -> Vec<Hit> fails { std.Malformed } {
+    let q = unit(x, db.dim)
+    if q.len() == 0 { fail std.Malformed { at: 0 } }
+    let best: Vec<Hit> = []
+    if k == 0 { return best }
+    for id in 0..db.rows.len() {
+        if !db.rows[id].live { continue }
+        if tag is .Some(t) {
+            if db.rows[id].tag != t { continue }
+        }
+        let score = 0.0
+        for j in 0..db.dim { score = score + db.rows[id].vector[j] * q[j] }
+        // Strict comparison keeps earlier IDs first on equal scores.
+        let hit = Hit { id, score }
+        if best.len() < k { best.push(hit) }
+        else if score <= best[k - 1].score { continue }
+        let pos = best.len() - 1
+        while pos > 0 && best[pos - 1].score < score {
+            best[pos] = best[pos - 1]
+            pos = pos - 1
+        }
+        best[pos] = hit
+    }
+    best
+}
+

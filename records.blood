@@ -1,0 +1,48 @@
+namespace ket
+
+pub struct Record { vector: Vec<f64>, title: str, tag: str, live: bool }
+pub struct Index { name: str, dim: u64, rows: Vec<Record> }
+@derive(Copy)
+pub struct Hit { id: u64, score: f64 }
+
+pub fn collection(name: str, dim: u64) -> Index {
+    Index { name: name.clone(), dim, rows: [] }
+}
+
+pub fn create(dim: u64) -> Index { collection("default", dim) }
+
+pub fn add(mut db: Index, x: Vec<f64>, title: str, tag: str) -> u64 fails { std.Malformed } {
+    let v = unit(x, db.dim)
+    if v.len() == 0 { fail std.Malformed { at: 0 } }
+    let id = db.rows.len()
+    db.rows.push(Record { vector: move v, title: title.clone(), tag: tag.clone(), live: true })
+    id
+}
+
+pub fn insert(mut db: Index, x: Vec<f64>) -> bool {
+    try { add(mut db, x, "", "")?; true } catch { std.Malformed { .. } => false }
+}
+
+pub fn exists(db: Index, id: u64) -> bool {
+    id < db.rows.len() && db.rows[id].live
+}
+
+pub fn get(db: Index, id: u64) -> Record fails { NotFound } {
+    if !exists(db, id) { fail NotFound {} }
+    db.rows[id].clone()
+}
+
+pub fn update(mut db: Index, id: u64, x: Vec<f64>, title: str, tag: str) -> bool {
+    if !exists(db, id) { return false }
+    let v = unit(x, db.dim)
+    if v.len() == 0 { return false }
+    db.rows[id] = Record { vector: move v, title: title.clone(), tag: tag.clone(), live: true }
+    true
+}
+
+// Keep the slot to preserve IDs, but release its contents.
+pub fn remove(mut db: Index, id: u64) -> bool {
+    if !exists(db, id) { return false }
+    db.rows[id] = Record { vector: [], title: "", tag: "", live: false }
+    true
+}

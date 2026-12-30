@@ -1,0 +1,106 @@
+namespace ket
+
+test "empty index and zero k" {
+    let db = create(2)
+    assert search(db, [1.0, 0.0], 5)?.len() == 0
+    assert insert(mut db, [1.0, 0.0])
+    assert search(db, [1.0, 0.0], 0)?.len() == 0
+}
+
+test "invalid inserts preserve IDs" {
+    let db = create(2)
+    assert !insert(mut db, [0.0, 0.0])
+    assert !insert(mut db, [1.0])
+    assert insert(mut db, [1.0, 0.0])
+    assert search(db, [2.0, 0.0], 1)?[0].id == 0
+}
+
+test "zero query rejected" {
+    let db = create(2)
+    let rejected = try { search(db, [0.0, 0.0], 1)?; false } catch { std.Malformed { .. } => true }
+    assert rejected
+}
+
+test "ties and negative scores with oversized k" {
+    let db = create(2)
+    assert insert(mut db, [-1.0, 0.0])
+    assert insert(mut db, [1.0, 0.0])
+    assert insert(mut db, [2.0, 0.0])
+    let hits = search(db, [3.0, 0.0], 8)?
+    assert hits.len() == 3
+    assert hits[0].id == 1 && hits[1].id == 2
+    assert hits[2].score == -1.0
+}
+
+test "top two replace weaker candidates" {
+    let db = create(2)
+    assert insert(mut db, [0.0, 1.0])
+    assert insert(mut db, [3.0, 4.0])
+    assert insert(mut db, [1.0, 0.0])
+    assert insert(mut db, [-1.0, 0.0])
+    let hits = search(db, [1.0, 0.0], 2)?
+    assert hits.len() == 2
+    assert hits[0].id == 2 && hits[1].id == 1
+    assert hits[1].score > 0.59999 && hits[1].score < 0.60001
+}
+
+test "large and tiny magnitudes normalize safely" {
+    let db = create(2)
+    assert insert(mut db, [1.0e200, 0.0])
+    let hits = search(db, [1.0e-200, 0.0], 1)?
+    assert hits[0].score == 1.0
+}
+
+test "collection isolation and normalized reads" {
+    let a = collection("papers", 2)
+    let b = collection("notes", 3)
+    assert add(mut a, [3.0, 4.0], "A", "math")? == 0
+    assert add(mut b, [1.0, 0.0, 0.0], "B", "ml")? == 0
+    assert get(a, 0)?.title == "A"
+    assert get(a, 0)?.vector[1] == 0.8
+    assert get(b, 0)?.title == "B"
+}
+
+test "filter before top k" {
+    let db = create(2)
+    add(mut db, [1.0, 0.0], "A", "physics")?
+    add(mut db, [0.0, 1.0], "B", "ml")?
+    assert ranked(db, [1.0, 0.0], 1, .Some("ml"))?[0].id == 1
+    assert ranked(db, [1.0, 0.0], 1, .Some("ML"))?.len() == 0
+}
+
+test "invalid update leaves record intact" {
+    let db = create(2)
+    add(mut db, [1.0, 0.0], "A", "old")?
+    assert !update(mut db, 0, [0.0, 0.0], "B", "new")
+    assert get(db, 0)?.title == "A"
+    assert ranked(db, [1.0, 0.0], 1, .Some("old"))?[0].score == 1.0
+}
+
+test "update replaces vector and metadata" {
+    let db = create(2)
+    add(mut db, [1.0, 0.0], "A", "old")?
+    assert update(mut db, 0, [-2.0, 0.0], "B", "new")
+    assert get(db, 0)?.title == "B"
+    assert ranked(db, [1.0, 0.0], 1, .Some("new"))?[0].score == -1.0
+}
+
+test "delete never recycles ids" {
+    let db = create(2)
+    assert insert(mut db, [1.0, 0.0])
+    assert remove(mut db, 0)
+    assert !remove(mut db, 0)
+    assert !update(mut db, 0, [1.0, 0.0], "", "")
+    assert add(mut db, [0.0, 1.0], "B", "ml")? == 1
+    let hits = search(db, [1.0, 0.0], 3)?
+    assert hits.len() == 1 && hits[0].id == 1
+    let missing = try { get(db, 0)?; false } catch { NotFound { .. } => true }
+    assert missing
+}
+
+test "unknown id is safe" {
+    let db = create(2)
+    assert !exists(db, 42)
+    assert !remove(mut db, 42)
+    assert !update(mut db, 42, [1.0, 0.0], "", "")
+}

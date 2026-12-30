@@ -1,0 +1,21 @@
+namespace ket
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed, NotFound } {
+    let scratch = create(2)
+    if !insert(mut scratch, [1.0, 0.0]) { fail std.Malformed { at: 0 } }
+    let initial = search(scratch, [1.0, 0.0], 1)?
+    if !update(mut scratch, initial[0].id, [0.0, 1.0], "Revised", "draft") { fail std.Malformed { at: 0 } }
+    let row = get(scratch, 0)?
+    if !remove(mut scratch, 0) { fail std.Malformed { at: 0 } }
+    std.sys.Stdio.write_out("Draft updated to ${row.title} and deleted.\n")?
+
+    let db = collection("papers", 2)
+    add(mut db, [1.0, 0.0], "Orbital dynamics", "physics")?
+    add(mut db, [3.0, 4.0], "Gradient descent", "ml")?
+    add(mut db, [4.0, 3.0], "Vector search", "ml")?
+    let hits = ranked(db, [1.0, 0.0], 2, .Some("ml"))?
+    for i in 0..hits.len() {
+        let id = hits[i].id
+        std.sys.Stdio.write_out("${db.name} / ${db.rows[id].title}  id=$id cosine=${hits[i].score}\n")?
+    }
+}
