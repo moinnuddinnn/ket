@@ -1,4 +1,6 @@
-# Ket | 0.6.0
+# Ket | 0.7.0
+
+See the [Python SDK](python/README.md) for installation, examples and integration tests.
 
 ## Local CLI and HTTP server (Linux)
 

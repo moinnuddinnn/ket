@@ -9,3 +9,8 @@
 /ket
 *.ket
 /ket-data/
+.venv/
+__pycache__/
+*.egg-info/
+python/build/
+python/dist/
