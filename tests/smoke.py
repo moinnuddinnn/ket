@@ -32,6 +32,11 @@ with tempfile.TemporaryDirectory() as root:
     assert cli("create", "docs", "--dimensions", "2") == {"dimensions": 2}
     row = {"title": "λ", "vector": [3, 4], "tag": "ml"}
     assert cli("insert", "docs", json.dumps(row)) == {"id": 0}
+    for extra in ("unexpected", ""):
+        invalid = subprocess.run([exe, "delete", "docs", "0", extra],
+                                 cwd=root, capture_output=True)
+        assert invalid.returncode == 2, invalid
+        assert cli("get", "docs", "0")["title"] == "λ"
     records = "/collections/docs/records"
     for run in range(2):
         with socket.socket() as sock:

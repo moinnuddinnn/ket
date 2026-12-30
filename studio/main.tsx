@@ -117,10 +117,11 @@ function App() {
         await refresh(v("name"), 0);
         return;
       }
-      const vector = v("vector")
-        .trim()
-        .split(/[\s,]+/)
-        .map(Number);
+      const raw = v("vector").trim();
+      if (/(^|,)\s*(,|$)/.test(raw)) {
+        throw Error("Missing coordinate. Enter 0 explicitly for a zero value.");
+      }
+      const vector = raw.split(/[\s,]+/).map(Number);
       if (
         vector.length !== page?.dimensions ||
         !vector.every(Number.isFinite) ||

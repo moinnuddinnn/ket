@@ -53,6 +53,7 @@ fn route(method: str, path: str, body: str) -> Reply needs { std.sys.Fs } fails 
     }
     if !present { return problem(404, "collection missing") }
     let db = load(file)?
+    if db.name != name { return problem(409, "snapshot name does not match filename") }
     if method == "GET" && parts.len() == 5 && parts[3] == "page" {
         let offset = std.num.parse_u64(parts[4]) ?? std.u64.MAX
         if offset == std.u64.MAX { return problem(400, "invalid offset") }

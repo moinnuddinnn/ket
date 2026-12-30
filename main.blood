@@ -31,6 +31,23 @@ fn arg(i: u64) -> str needs { std.sys.Env } {
 
 pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Clock, std.os.Libc } fails { std.sys.IoError, std.Malformed, NotFound, std.os.Errno } {
     let cmd = arg(0)
+    // Check the actual argument count, including empty shell arguments,
+    // before dispatching any operation that could change storage.
+    let expected = match cmd {
+        "create" | "update" => 4u64,
+        "insert" | "search" | "get" | "delete" => 3u64,
+        "serve" => if arg(1) == "--port" { 3u64 } else { 1u64 },
+        "" => 0u64,
+        _ => 1u64
+    }
+    if std.sys.Env.arg(expected) is .Some(_) {
+        std.sys.Stdio.eprintln("Unexpected arguments. See ket --help.")
+        return 2
+    }
+    if expected > 0 && arg(expected - 1) == "" {
+        std.sys.Stdio.eprintln("Missing argument. See ket --help.")
+        return 2
+    }
     if cmd == "" || cmd == "demo" { demo()?; return 0 }
     if cmd == "bench" { benchmark()?; return 0 }
     if cmd == "bench-json" { suite()?; return 0 }

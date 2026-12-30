@@ -3,6 +3,11 @@ namespace ket
 // Single-entry redo log. Fs.write syncs the staged file and parent directory.
 // Once the journal is installed a retry must replay it before another write.
 fn commit_snapshot(db: Index, file: str) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    // Recovery derives its target from the embedded name. Never journal
+    // a snapshot whose checkpoint and replay paths could diverge.
+    if !valid_name(db.name) || file != "ket-data/${db.name}.ket" {
+        fail std.Malformed { at: 0 }
+    }
     let bytes = encode(db)?
     std.sys.Fs.write("ket-data/pending.wal", bytes)?
     std.sys.Fs.write(file, bytes)?

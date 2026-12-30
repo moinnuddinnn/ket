@@ -45,3 +45,18 @@ test "studio pages skip deleted slots and preserve original IDs" {
     let last: Page = std.json.decode(overview(db, 100).body)?
     assert last.items.len() == 1 && last.items[0].id == 101
 }
+
+test "renamed snapshot cannot write a journal targeting another collection" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("ket-data")?
+        let db = collection("original", 2)
+        save(db, "ket-data/copy.ket")?
+        let body = "{\"vector\":[3,4],\"title\":\"a\",\"tag\":\"ml\"}"
+        assert dispatch("POST", "/collections/copy/records", body).status == 409
+        let refused = try { commit_snapshot(db, "ket-data/copy.ket")?; false } catch { std.Malformed { .. } => true, std.sys.IoError { .. } => false }
+        assert refused
+        assert !std.sys.Fs.exists("ket-data/pending.wal")?
+        assert !std.sys.Fs.exists("ket-data/original.ket")?
+        assert load("ket-data/copy.ket")?.rows.len() == 0
+    }
+}
