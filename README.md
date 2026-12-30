@@ -1,4 +1,37 @@
-# Ket | 0.8.0
+# Ket | 0.9.0
+
+## Ket Studio
+
+Use Linux, Blood 0.0.28, Clang 16+ and Node 22.12+ or 24. In the repository root:
+
+    blood build --release
+    ./ket serve --port 8080
+
+In a second terminal from the same checkout:
+
+    cd studio
+    npm ci
+    npm run dev
+
+Open http://127.0.0.1:5173 exactly. Use the Vite development server for
+local use. It validates the host, origin and a Studio header before forwarding
+API requests to the loopback server. Do not expose either port publicly.
+The static build alone does not provide the proxy or benchmark runner.
+
+Select a collection or create one. Insert comma-separated coordinates.
+The 3D canvas plots the first three normalized coordinates of the current
+page, padding missing coordinates with zero. Drag to rotate. Overlapping
+points can be selected individually in the record list. Select a row to
+edit or delete it. Exact cosine search ranks the entire collection using
+all dimensions. The plot stays on the current browse page during searches.
+Health refreshes every five seconds. Click Refresh after external changes.
+
+GET /collections/{name}/page/{offset} returns dimensions, live total,
+slot count and up to 100 live items starting at a zero-based live offset.
+Each item carries the original ID, title, tag and xyz. Run benchmark executes
+the local release binary on synthetic data and shows recall and timings.
+It never benchmarks the selected collection. Run npm run build in studio
+to type-check and bundle the frontend.
 
 See the [Python SDK](python/README.md) for installation, examples and integration tests.
 

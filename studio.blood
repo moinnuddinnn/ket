@@ -1,0 +1,24 @@
+namespace ket
+
+@derive(std.Json)
+struct Item { id: u64, title: str, tag: str, xyz: Vec<f64> }
+@derive(std.Json)
+struct Page { dimensions: u64, total: u64, slots: u64, items: Vec<Item> }
+
+// Page by live position, keeping original slot IDs. Only send projection coordinates.
+fn overview(db: Index, offset: u64) -> Reply {
+    let items: Vec<Item> = []
+    let total = 0u64
+    for i in 0..db.rows.len() {
+        if !db.rows[i].live { continue }
+        if total >= offset && items.len() < 100 {
+            let xyz: Vec<f64> = [0.0, 0.0, 0.0]
+            for j in 0..3 {
+                if j < db.dim { xyz[j] = db.rows[i].vector[j] }
+            }
+            items.push(Item { id: i, title: db.rows[i].title.clone(), tag: db.rows[i].tag.clone(), xyz: move xyz })
+        }
+        total = total + 1
+    }
+    reply(200, std.json.encode(Page { dimensions: db.dim, total, slots: db.rows.len(), items: move items }))
+}

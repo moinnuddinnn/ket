@@ -34,3 +34,14 @@ test "API rejects invalid search requests" {
         assert dispatch("POST", url, "bad").status == 400
     }
 }
+
+test "studio pages skip deleted slots and preserve original IDs" {
+    let db = create(2)
+    for i in 0..102 { assert insert(mut db, [3.0, 4.0]) }
+    assert remove(mut db, 0)
+    let first: Page = std.json.decode(overview(db, 0).body)?
+    assert first.total == 101 && first.slots == 102 && first.items.len() == 100
+    assert first.items[0].id == 1 && first.items[0].xyz[2] == 0.0
+    let last: Page = std.json.decode(overview(db, 100).body)?
+    assert last.items.len() == 1 && last.items[0].id == 101
+}
