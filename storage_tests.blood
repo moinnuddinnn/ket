@@ -1,0 +1,61 @@
+namespace ket
+
+fn rejected(data: Vec<u8>) -> bool {
+    try { decode(data)?; false } catch { std.Malformed { .. } => true }
+}
+
+test "disk API preserves holes, updates, Unicode and ranking" {
+    provide { std.sys.MemFs } {
+        let db = collection("ψ", 2)
+        add(mut db, [1.0, 0.0], "gone", "ml")?
+        add(mut db, [1.0, 0.0], "old", "")?
+        save(db, "test.ket")?
+        assert remove(mut db, 0)
+        assert update(mut db, 1, [3.0, 4.0], "λ", "ml")
+        add(mut db, [0.0, 1.0], "", "ml")?
+        save(db, "test.ket")?
+        let other = load("test.ket")?
+        assert other.name == "ψ" && !exists(other, 0)
+        assert get(other, 1)?.title == "λ"
+        let hits = ranked(other, [1.0, 0.0], 3, .Some("ml"))?
+        assert hits.len() == 2 && hits[0].id == 1 && hits[1].id == 2
+        assert hits[0].score == search(db, [1.0, 0.0], 1)?[0].score
+        assert add(mut other, [1.0, 1.0], "", "")? == 3
+    }
+}
+
+test "empty snapshot" {
+    let db = decode(encode(collection("", 3))?)?
+    assert db.dim == 3 && db.rows.len() == 0
+}
+
+test "all truncated prefixes fail" {
+    let db = create(2)
+    assert insert(mut db, [3.0, 4.0])
+    let data = encode(db)?
+    for i in 0..data.len() { assert rejected(data.slice(0, i)) }
+}
+
+test "changed payload fails checksum" {
+    let data = encode(create(2))?
+    data[4] = 3
+    assert rejected(data)
+}
+
+test "unknown version refused" {
+    let data = encode(create(2))?
+    data[3] = 2
+    assert rejected(data)
+}
+
+test "oversized string with valid checksum fails" {
+    let b = std.bytes.Bytes.new()
+    b.push_str("KET")
+    b.push_byte(1)
+    b.push_u64_le(2)
+    b.push_u64_le(0)
+    b.push_u64_le(999999999)
+    let crc = std.hash.crc32(b.view_of())
+    b.push_u32_le(crc)
+    assert rejected(std.bytes.Bytes.into_vec(move b))
+}

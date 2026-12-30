@@ -1,0 +1,95 @@
+namespace ket
+
+fn put_text(mut b: std.bytes.Bytes, s: str) {
+    b.push_u64_le(s.len())
+    b.push_str(s)
+}
+
+fn valid_vector(v: Vec<f64>, dim: u64) -> bool {
+    if v.len() != dim { return false }
+    let sum = 0.0
+    for j in 0..dim { sum = sum + v[j] * v[j] }
+    sum > 0.99999999 && sum < 1.00000001
+}
+
+pub fn encode(db: Index) -> Vec<u8> fails { std.Malformed } {
+    let b = std.bytes.Bytes.new()
+    b.push_str("KET")
+    b.push_byte(1)
+    b.push_u64_le(db.dim)
+    b.push_u64_le(db.rows.len())
+    put_text(mut b, db.name)
+    for i in 0..db.rows.len() {
+        if !db.rows[i].live { b.push_byte(0); continue }
+        if !valid_vector(db.rows[i].vector, db.dim) { fail std.Malformed { at: i } }
+        b.push_byte(1)
+        put_text(mut b, db.rows[i].title)
+        put_text(mut b, db.rows[i].tag)
+        for j in 0..db.dim {
+            b.push_u64_le(std.f64.to_bits(db.rows[i].vector[j]))
+        }
+    }
+    let crc = std.hash.crc32(b.view_of())
+    b.push_u32_le(crc)
+    std.bytes.Bytes.into_vec(move b)
+}
+
+// Reserve the final four bytes for CRC. Check lengths before offset addition.
+fn word(data: Vec<u8>, mut pos: u64) -> u64 fails { std.Malformed } {
+    if data.len() - pos < 12 { fail std.Malformed { at: pos } }
+    let n = std.bytes.load_u64_le(data, pos)
+    pos = pos + 8
+    n
+}
+
+fn read_text(data: Vec<u8>, mut pos: u64) -> str fails { std.Malformed } {
+    let n = word(data, mut pos)?
+    if n > data.len() - 4 - pos { fail std.Malformed { at: pos } }
+    let s = std.text.from_utf8(data.slice(pos, pos + n))?
+    pos = pos + n
+    s
+}
+
+pub fn decode(data: Vec<u8>) -> Index fails { std.Malformed } {
+    if data.len() < 32 || data[0] != 75 || data[1] != 69 || data[2] != 84 || data[3] != 1 {
+        fail std.Malformed { at: 0 }
+    }
+    let end = data.len() - 4
+    if std.hash.crc32(data.slice(0, end)) != std.bytes.load_u32_le(data, end) {
+        fail std.Malformed { at: end }
+    }
+    let pos = 4u64
+    let dim = word(data, mut pos)?
+    let count = word(data, mut pos)?
+    let name = read_text(data, mut pos)?
+    let db = collection(name, dim)
+    for i in 0..count {
+        if pos >= end { fail std.Malformed { at: pos } }
+        let flag = data[pos]
+        pos = pos + 1
+        if flag == 0 {
+            db.rows.push(Record { vector: [], title: "", tag: "", live: false })
+            continue
+        }
+        if flag != 1 { fail std.Malformed { at: pos - 1 } }
+        let title = read_text(data, mut pos)?
+        let tag = read_text(data, mut pos)?
+        if dim > (end - pos) / 8 { fail std.Malformed { at: pos } }
+        let v: Vec<f64> = []
+        for j in 0..dim { v.push(std.f64.from_bits(word(data, mut pos)?)) }
+        if !valid_vector(v, dim) { fail std.Malformed { at: pos } }
+        db.rows.push(Record { vector: move v, title: move title, tag: move tag, live: true })
+    }
+    if pos != end { fail std.Malformed { at: pos } }
+    db
+}
+
+pub fn save(db: Index, path: str) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let data = encode(db)?
+    std.sys.Fs.write(path, data)?
+}
+
+pub fn load(path: str) -> Index needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let data = std.sys.Fs.read(path)?
+    decode(data)?
+}
