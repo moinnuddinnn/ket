@@ -1,0 +1,56 @@
+namespace ket
+
+test "empty graph and invalid query" {
+    let g = build_graph(create(2))
+    assert approximate(g, [1.0, 0.0], 3, 4)?.len() == 0
+    let bad = try { approximate(g, [0.0], 2, 8)?; false } catch { std.Malformed { .. } => true }
+    assert bad
+}
+
+test "all deleted and rebuilt snapshots" {
+    let db = create(2)
+    assert insert(mut db, [1.0, 0.0])
+    let old = build_graph(db)
+    assert remove(mut db, 0)
+    assert approximate(build_graph(db), [1.0, 0.0], 1, 1)?.len() == 0
+    assert approximate(old, [1.0, 0.0], 1, 0)?[0].id == 0
+    assert insert(mut db, [-1.0, 0.0])
+    let g = build_graph(decode(encode(db)?)?)
+    assert approximate(g, [1.0, 0.0], 9, 1)?[0].id == 1
+    assert approximate(g, [1.0, 0.0], 0, 8)?.len() == 0
+}
+
+test "ties keep insertion order even after pruning" {
+    let db = create(2)
+    for i in 0..50 { assert insert(mut db, [1.0, 0.0]) }
+    let hits = approximate(build_graph(db), [-1.0, 0.0], 60, 1)?
+    assert hits.len() == 50
+    for i in 0..50 { assert hits[i].id == i && hits[i].score == -1.0 }
+}
+
+test "hierarchy and exhaustive width match exact top ten" {
+    let db = create(32)
+    let seed = 12345u64
+    for i in 0..128 { assert insert(mut db, sample(mut seed)) }
+    assert remove(mut db, 4)
+    let g = build_graph(db)
+    assert g.height > 0
+    for i in 0..g.nodes.len() {
+        for l in 0..g.nodes[i].layers.len() {
+            assert g.nodes[i].layers[l].len() <= 16
+            for j in 0..g.nodes[i].layers[l].len() {
+                let n = g.nodes[i].layers[l][j].id
+                assert n != i && exists(db, n) && g.nodes[n].layers.len() > l
+            }
+        }
+    }
+    for t in 0..8 {
+        let q = sample(mut seed)
+        let truth = search(db, q, 10)?
+        let hits = approximate(g, q, 10, 128)?
+        assert hits.len() == 10
+        for j in 0..10 {
+            assert hits[j].id == truth[j].id && hits[j].score == truth[j].score
+        }
+    }
+}

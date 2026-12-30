@@ -1,0 +1,129 @@
+namespace ket
+
+// Immutable snapshot. Layer zero has an extra insertion-order path for reachability.
+pub struct Node { layers: Vec<Vec<Hit>>, path: Vec<u64> }
+pub struct Graph { db: Index, nodes: Vec<Node>, entry: u64, height: u64 }
+
+fn scored(g: Graph, q: Vec<f64>, id: u64) -> Hit {
+    let score = 0.0
+    for j in 0..g.db.dim { score = score + q[j] * g.db.rows[id].vector[j] }
+    Hit { id, score }
+}
+
+fn better(a: Hit, b: Hit) -> bool {
+    a.score > b.score || (a.score == b.score && a.id < b.id)
+}
+
+// Sorted bounded list. Callers supply unique IDs and positive capacity.
+fn offer(mut list: Vec<Hit>, h: Hit, limit: u64) {
+    if list.len() < limit { list.push(h) }
+    else if !better(h, list[limit - 1]) { return }
+    let i = list.len() - 1
+    while i > 0 && better(h, list[i - 1]) {
+        list[i] = list[i - 1]
+        i = i - 1
+    }
+    list[i] = h
+}
+
+fn greedy(g: Graph, q: Vec<f64>, start: u64, level: u64) -> u64 {
+    let current = scored(g, q, start)
+    loop {
+        let id = current.id
+        for j in 0..g.nodes[id].layers[level].len() {
+            let h = scored(g, q, g.nodes[id].layers[level][j].id)
+            if better(h, current) { current = h }
+        }
+        if current.id == id { return id }
+    }
+}
+
+// Expand the closest unexpanded member of the current ef-nearest set.
+fn beam(g: Graph, q: Vec<f64>, start: u64, level: u64, ef: u64) -> Vec<Hit> {
+    let best: Vec<Hit> = [scored(g, q, start)]
+    let seen = Set.new<u64>()
+    seen.insert(start)
+    let expanded = Set.new<u64>()
+    loop {
+        let i = 0u64
+        while i < best.len() && expanded.contains(best[i].id) { i = i + 1 }
+        if i == best.len() { return best }
+        let id = best[i].id
+        expanded.insert(id)
+        for j in 0..g.nodes[id].layers[level].len() {
+            let n = g.nodes[id].layers[level][j].id
+            if seen.insert(n) { offer(mut best, scored(g, q, n), ef) }
+        }
+        if level == 0 {
+            for j in 0..g.nodes[id].path.len() {
+                let n = g.nodes[id].path[j]
+                if seen.insert(n) { offer(mut best, scored(g, q, n), ef) }
+            }
+        }
+    }
+}
+
+pub fn build_graph(db: Index) -> Graph {
+    let g = Graph { db: db.clone(), nodes: [], entry: 0, height: 0 }
+    let seed = 47u64
+    let previous = 0u64
+    let first = true
+    for id in 0..db.rows.len() {
+        g.nodes.push(Node { layers: [], path: [] })
+        if !db.rows[id].live { continue }
+        // Deterministic geometric promotion with probability approximately 1/8.
+        seed = (seed * 48271) % 2147483647
+        let r = seed
+        let top = 0u64
+        while r % 8 == 0 && top < 12 { top = top + 1; r = r / 8 }
+        for l in 0..(top + 1) { g.nodes[id].layers.push([]) }
+        if first {
+            g.entry = id
+            g.height = top
+            previous = id
+            first = false
+            continue
+        }
+        let at = g.entry
+        let level = g.height
+        while level > top {
+            at = greedy(g, db.rows[id].vector, at, level)
+            level = level - 1
+        }
+        loop {
+            let near = beam(g, db.rows[id].vector, at, level, 64)
+            at = near[0].id
+            for j in 0..near.len() {
+                if j >= 16 { break }
+                let n = near[j].id
+                g.nodes[id].layers[level].push(near[j])
+                let back = Hit { id, score: near[j].score }
+                offer(mut g.nodes[n].layers[level], back, 16)
+            }
+            if level == 0 { break }
+            level = level - 1
+        }
+        g.nodes[id].path.push(previous)
+        g.nodes[previous].path.push(id)
+        previous = id
+        if top > g.height { g.height = top; g.entry = id }
+    }
+    g
+}
+
+pub fn approximate(g: Graph, x: Vec<f64>, k: u64, ef: u64) -> Vec<Hit> fails { std.Malformed } {
+    let q = unit(x, g.db.dim)
+    if q.len() == 0 { fail std.Malformed { at: 0 } }
+    if k == 0 || !exists(g.db, g.entry) { return [] }
+    let at = g.entry
+    let level = g.height
+    while level > 0 {
+        at = greedy(g, q, at, level)
+        level = level - 1
+    }
+    let width = ef
+    if width < k { width = k }
+    let best = beam(g, q, at, 0, width)
+    if best.len() > k { return best.slice(0, k) }
+    best
+}

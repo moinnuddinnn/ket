@@ -1,4 +1,4 @@
-# Ket | 0.3.0
+# Ket | 0.4.0
 
 An in-memory vector index in Blood. Supply numeric embeddings from any model.
 The demo uses hand-written vectors so it needs no model or dataset.
@@ -66,3 +66,37 @@ slot count and collection name. Slot order determines IDs. Byte 0 marks a
 deleted slot. Byte 1 precedes a title, tag and exactly dimension normalized
 IEEE 754 binary64 values. The final little-endian u32 is the Blood std.hash.crc32
 of all preceding bytes. This detects accidental damage and provides no authentication.
+
+## HNSW search
+
+    let graph = build_graph(db)
+    let hits = approximate(graph, query, 10, 32)?
+
+The graph owns a copy of the live and deleted slots. Build once and reuse for
+many queries. Rebuild after mutations or loading a .ket file. No graph data is
+written to disk. Use ranked for filtered queries and search for exact results.
+
+This HNSW variant uses deterministic geometric level assignment, greedy upper
+descent, construction width 64 and up to 16 nearest links per layer. Two extra
+base links connect adjacent live IDs to preserve reachability after pruning.
+The final argument ef bounds the sorted candidate list and is raised to at
+least k. Wider searches usually improve recall at the cost of more work.
+The sorted lists favor small widths. Results can miss true neighbors.
+
+### Reproduce the benchmark
+
+    blood run --release -- bench
+
+Seed 12345 generates 2,000 synthetic 32-dimensional vectors followed by 100
+queries. Recall@10 counts the overlap with exact top-ten IDs across all
+queries. Query timings exclude construction and recall calculation. One
+development run measured 118 ms to build and 35 microseconds per exact query.
+
+| ef | Recall@10 | Mean microseconds per query |
+|---:|---:|---:|
+| 10 | 65.5% | 13 |
+| 32 | 90.1% | 31 |
+| 64 | 97.2% | 65 |
+
+These single-run timings vary with hardware and load. Measure on your own
+embeddings before choosing a width. Exact search can win on small datasets.

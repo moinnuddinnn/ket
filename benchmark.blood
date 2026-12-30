@@ -1,0 +1,43 @@
+namespace ket
+
+fn sample(mut seed: u64) -> Vec<f64> {
+    let v: Vec<f64> = []
+    for j in 0..32 {
+        seed = (seed * 48271) % 2147483647
+        v.push(seed.to_f64() / 1073741824.0 - 1.0)
+    }
+    v
+}
+
+pub fn benchmark() needs { std.sys.Stdio, std.sys.Clock } fails { std.Malformed, std.sys.IoError } {
+    let seed = 12345u64
+    let db = create(32)
+    for i in 0..2000 {
+        if !insert(mut db, sample(mut seed)) { fail std.Malformed { at: i } }
+    }
+    let queries: Vec<Vec<f64>> = []
+    for i in 0..100 { queries.push(sample(mut seed)) }
+    let start = std.sys.Clock.now()
+    let graph = build_graph(db)
+    let built = std.sys.Clock.now()
+    let truth: Vec<Vec<Hit>> = []
+    for i in 0..queries.len() { truth.push(search(db, queries[i], 10)?) }
+    let done = std.sys.Clock.now()
+    std.sys.Stdio.write_out("build_ms=${(built - start) / 1000000} exact_us/query=${(done - built) / 100000}\n")?
+    let widths: Vec<u64> = [10, 32, 64]
+    for w in 0..widths.len() {
+        let answers: Vec<Vec<Hit>> = []
+        let begin = std.sys.Clock.now()
+        for i in 0..queries.len() { answers.push(approximate(graph, queries[i], 10, widths[w])?) }
+        let elapsed = std.sys.Clock.now() - begin
+        let matches = 0u64
+        for i in 0..queries.len() {
+            for j in 0..answers[i].len() {
+                for t in 0..10 {
+                    if answers[i][j].id == truth[i][t].id { matches = matches + 1 }
+                }
+            }
+        }
+        std.sys.Stdio.write_out("ef=${widths[w]} recall@10=$matches/1000 us/query=${elapsed / 100000}\n")?
+    }
+}
