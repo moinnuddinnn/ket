@@ -1,4 +1,19 @@
-# Ket | 0.9.0
+# Ket | 1.0.0
+
+Ket stores embeddings on disk and retrieves nearby vectors by cosine similarity.
+Run it locally from the CLI, [Python SDK](python/README.md) or browser. Bring
+your own embeddings. The engine is written in Blood.
+
+[Release notes](CHANGELOG.md) · [Benchmark methodology](benchmarks/README.md) · [Results](benchmarks/results.md)
+
+## Verify the release
+
+On Linux with Blood 0.0.28, Clang 16+, Python 3.12 with venv and Node 22.12+
+or 24, run `bash tests/release.sh` from a clean checkout. This installs test
+dependencies, builds the release binary and Studio, tests the installed SDK
+against temporary servers, checks crash recovery and compares search results
+against NumPy and FAISS CPU. Network access is required for dependencies.
+Use `./ket bench` for a quick local check without Python dependencies.
 
 ## Ket Studio
 
@@ -109,7 +124,7 @@ Run `python3 tests/concurrency.py` after `blood build --release`. The test uses
 a temporary directory, verifies 64 mixed CLI and HTTP inserts, kills and
 restarts a server, and exercises replay and corrupt-journal handling.
 
-Use the same trusted local working directory and Ket 0.8.0 for all clients.
+Use the same trusted local working directory and Ket 1.0.0 for all clients.
 The server starts four worker tasks. A partial request times out after five
 seconds of read inactivity. Slow connections can still occupy all workers.
 Readers use shared advisory locks. Writers hold an exclusive lock on

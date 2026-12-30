@@ -33,6 +33,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Cloc
     let cmd = arg(0)
     if cmd == "" || cmd == "demo" { demo()?; return 0 }
     if cmd == "bench" { benchmark()?; return 0 }
+    if cmd == "bench-json" { suite()?; return 0 }
     if cmd == "serve" {
         let port = if arg(1) == "" { 8080u64 } else { std.num.parse_u64(arg(2)) ?? 0 }
         if (arg(1) != "" && arg(1) != "--port") || port == 0 || port > 65535 || arg(3) != "" {
@@ -61,7 +62,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Cloc
         "update" => execute("PUT", "$base/records/$id", arg(3)),
         "delete" => execute("DELETE", "$base/records/$id", ""),
         _ => {
-            std.sys.Stdio.eprintln("ket serve [--port N] | collections | create NAME --dimensions D | insert/search NAME JSON | get/delete NAME ID | update NAME ID JSON | demo | bench")
+            std.sys.Stdio.eprintln("ket serve [--port N] | collections | create NAME --dimensions D | insert/search NAME JSON | get/delete NAME ID | update NAME ID JSON | demo | bench | bench-json")
             if cmd == "--help" { return 0 }
             return 2
         }

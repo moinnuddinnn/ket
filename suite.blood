@@ -1,0 +1,45 @@
+namespace ket
+
+@derive(std.Json)
+struct Trial {
+    rows: u64, dim: u64, method: str, build_ns: u64,
+    latency_ns: Vec<u64>, results: Vec<Vec<Hit>>
+}
+
+fn measure(rows: u64, dim: u64) needs { std.sys.Stdio, std.sys.Clock } fails { std.Malformed, std.sys.IoError } {
+    let seed = 12345u64
+    let db = create(dim)
+    for i in 0..rows {
+        if !insert(mut db, generate_vector(mut seed, dim)) { fail std.Malformed { at: i } }
+    }
+    let queries: Vec<Vec<f64>> = []
+    for i in 0..105 { queries.push(generate_vector(mut seed, dim)) }
+    let start = std.sys.Clock.now()
+    let graph = build_graph(db)
+    let middle = std.sys.Clock.now()
+    let packed = quantize(db)
+    let done = std.sys.Clock.now()
+    let methods: Vec<str> = ["exact", "ef10", "ef32", "ef64", "sq8"]
+    let widths: Vec<u64> = [0, 10, 32, 64, 0]
+    for m in 0..methods.len() {
+        let times: Vec<u64> = []
+        let results: Vec<Vec<Hit>> = []
+        for i in 0..queries.len() {
+            let begin = std.sys.Clock.now()
+            let hits = if m == 0 { search(db, queries[i], 10)? }
+                else if m == 4 { search8(packed, queries[i], 10)? }
+                else { approximate(graph, queries[i], 10, widths[m])? }
+            let ns = std.sys.Clock.now() - begin
+            if i >= 5 { times.push(ns); results.push(move hits) }
+        }
+        let build_ns = if m == 0 { 0u64 } else if m == 4 { done - middle } else { middle - start }
+        let trial = Trial { rows, dim, method: methods[m].clone(), build_ns, latency_ns: move times, results: move results }
+        std.sys.Stdio.write_out("${std.json.encode(trial)}\n")?
+    }
+}
+
+fn suite() needs { std.sys.Stdio, std.sys.Clock } fails { std.Malformed, std.sys.IoError } {
+    measure(2000, 32)?
+    measure(10000, 32)?
+    measure(2000, 384)?
+}
