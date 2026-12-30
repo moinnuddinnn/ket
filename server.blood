@@ -49,7 +49,7 @@ fn request(fd: std.os.Fd, port: u64) -> Reply needs { std.os.Libc, std.sys.Fs } 
             }
             if len == cut + size {
                 let body = std.text.from_utf8(b.slice(cut, len))?
-                return dispatch(method, path, body)
+                return execute(method, path, body)
             }
         }
     }
@@ -61,10 +61,16 @@ fn respond(fd: std.os.Fd, port: u64) needs { std.os.Libc, std.sys.Fs } fails { s
     std.os.send_all(fd, "HTTP/1.1 ${r.status} $reason\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: ${r.body.len()}\r\n\r\n${r.body}")?
 }
 
-fn serve(port: u64) needs { std.os.Libc, std.sys.Fs, std.sys.Stdio } fails { std.os.Errno } {
+fn serve(port: u64) needs { std.os.Libc, std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { std.os.Errno, std.sys.IoError, std.Malformed } {
+    locked("GET", "/health", "")?
     let listener = std.os.tcp_listen(2130706433, port.to_u16(), 32)?
     defer { std.os.close(move listener)? }
     std.sys.Stdio.eprintln("Ket listening on http://127.0.0.1:$port")
+    all { worker(listener, port)?, worker(listener, port)?, worker(listener, port)?, worker(listener, port)? }
+    return
+}
+
+fn worker(listener: std.os.Fd, port: u64) needs { std.os.Libc, std.sys.Fs, std.sys.Stdio } fails { std.os.Errno } {
     loop {
         let client = std.os.accept(listener)?
         try { respond(client, port)? } catch { _ => std.sys.Stdio.eprintln("client disconnected") }

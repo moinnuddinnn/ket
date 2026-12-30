@@ -48,7 +48,7 @@ fn route(method: str, path: str, body: str) -> Reply needs { std.sys.Fs } fails 
         if present { return problem(409, "already exists") }
         let req: Creation = std.json.decode(body)?
         if req.dimensions == 0 || req.dimensions > 65536 { return problem(400, "invalid dimensions") }
-        save(collection(name, req.dimensions), file)?
+        commit_snapshot(collection(name, req.dimensions), file)?
         return reply(201, std.json.encode(req))
     }
     if !present { return problem(404, "collection missing") }
@@ -62,7 +62,7 @@ fn route(method: str, path: str, body: str) -> Reply needs { std.sys.Fs } fails 
     if parts.len() == 4 && method == "POST" {
         let req: Input = std.json.decode(body)?
         let id = try { add(mut db, req.vector, req.title, req.tag)? } catch { std.Malformed { .. } => { return problem(400, "invalid vector") } }
-        save(db, file)?
+        commit_snapshot(db, file)?
         return reply(201, "{\"id\":$id}")
     }
     if parts.len() != 5 { return problem(404, "unknown route") }
@@ -75,7 +75,7 @@ fn route(method: str, path: str, body: str) -> Reply needs { std.sys.Fs } fails 
         let req: Input = std.json.decode(body)?
         if !update(mut db, id, req.vector, req.title, req.tag) { return problem(400, "invalid vector") }
     } else { return problem(405, "unsupported method") }
-    save(db, file)?
+    commit_snapshot(db, file)?
     reply(200, "{\"id\":$id}")
 }
 

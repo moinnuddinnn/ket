@@ -1,4 +1,4 @@
-# Ket | 0.7.0
+# Ket | 0.8.0
 
 See the [Python SDK](python/README.md) for installation, examples and integration tests.
 
@@ -36,13 +36,12 @@ Use ./ket --help for syntax. The demo and bench commands are still available.
 
 Both interfaces use ket-data/ relative to the working directory. Names allow
 1–64 ASCII letters, digits, hyphens or underscores. Dimensions are 1–65536.
-Queries accept k up to 1000. Each write replaces a whole snapshot. Use one
-writer and stop the server before making CLI changes. The demo papers.ket
+Queries accept k up to 1000. Each write replaces a whole snapshot. The CLI and HTTP server share a storage lock. The demo papers.ket
 is separate. HNSW and SQ8 are library APIs only.
 
 Development server for trusted local use only. No authentication or TLS.
 Any local process can modify data. Do not expose via a proxy. It handles
-one HTTP/1.1 request per connection, one client at a time. Use Content-Length,
+one HTTP/1.1 request per connection with four accept workers. Use Content-Length,
 up to 1 MiB body and 8 KiB headers. Chunked transfer, Expect and Origin
 headers are refused. Host must be localhost or 127.0.0.1 with the port.
 Slow clients can block other requests.
@@ -70,6 +69,34 @@ The physics record scores 1.0 but is excluded by the ml filter. Expected output:
     Opened papers.ket
     papers / Vector search  id=2 cosine=0.8
     papers / Gradient descent  id=1 cosine=0.6
+
+## Concurrent clients and recovery (Linux)
+
+Run `python3 tests/concurrency.py` after `blood build --release`. The test uses
+a temporary directory, verifies 64 mixed CLI and HTTP inserts, kills and
+restarts a server, and exercises replay and corrupt-journal handling.
+
+Use the same trusted local working directory and Ket 0.8.0 for all clients.
+The server starts four worker tasks. A partial request times out after five
+seconds of read inactivity. Slow connections can still occupy all workers.
+Readers use shared advisory locks. Writers hold an exclusive lock on
+`ket-data/write.lock` across the entire load, change and checkpoint sequence.
+All collections share that lock. Never remove or replace it while Ket runs.
+
+Each API or CLI mutation writes a single-entry redo journal, `ket-data/pending.wal`,
+containing the entire new checksummed snapshot. Ket installs it before
+replacing the collection file and then removes the journal. This costs two
+full snapshot writes per change. Ensure enough free disk space. Startup and
+subsequent operations check for interrupted writes under the lock. Replay
+validates the snapshot and collection name before replacing the target.
+Repeating the same replay is safe. A corrupt journal blocks access. Stop all
+clients, preserve the data directory and restore a verified backup before
+resuming. An interrupted request can commit without the client receiving a
+response. Inspect the collection before retrying an insert.
+
+Locking and journaling cover the CLI and HTTP collection routes only.
+Direct library save/load calls and the demo do not participate. There are
+no multi-request transactions or replication. Keep independent backups.
 
 ## Record API
 

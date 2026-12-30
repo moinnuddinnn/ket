@@ -39,7 +39,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Cloc
             std.sys.Stdio.eprintln("usage: ket serve [--port 8080]")
             return 2
         }
-        serve(port)?
+        provide { std.tasks.PoolTasks } { serve(port)? }
         return 0
     }
     if cmd != "--help" && cmd != "collections" && !valid_name(arg(1)) {
@@ -49,17 +49,17 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Cloc
     let base = "/collections/${arg(1)}"
     let id = arg(2)
     let r = match cmd {
-        "collections" => dispatch("GET", "/collections", ""),
+        "collections" => execute("GET", "/collections", ""),
         "create" => {
             let dim = std.num.parse_u64(arg(3)) ?? 0
             if arg(2) != "--dimensions" { return 2 }
-            dispatch("PUT", base, "{\"dimensions\":$dim}")
+            execute("PUT", base, "{\"dimensions\":$dim}")
         },
-        "insert" => dispatch("POST", "$base/records", arg(2)),
-        "search" => dispatch("POST", "$base/search", arg(2)),
-        "get" => dispatch("GET", "$base/records/$id", ""),
-        "update" => dispatch("PUT", "$base/records/$id", arg(3)),
-        "delete" => dispatch("DELETE", "$base/records/$id", ""),
+        "insert" => execute("POST", "$base/records", arg(2)),
+        "search" => execute("POST", "$base/search", arg(2)),
+        "get" => execute("GET", "$base/records/$id", ""),
+        "update" => execute("PUT", "$base/records/$id", arg(3)),
+        "delete" => execute("DELETE", "$base/records/$id", ""),
         _ => {
             std.sys.Stdio.eprintln("ket serve [--port N] | collections | create NAME --dimensions D | insert/search NAME JSON | get/delete NAME ID | update NAME ID JSON | demo | bench")
             if cmd == "--help" { return 0 }

@@ -1,0 +1,41 @@
+namespace ket
+
+// Single-entry redo log. Fs.write syncs the staged file and parent directory.
+// Once the journal is installed a retry must replay it before another write.
+fn commit_snapshot(db: Index, file: str) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let bytes = encode(db)?
+    std.sys.Fs.write("ket-data/pending.wal", bytes)?
+    std.sys.Fs.write(file, bytes)?
+    std.sys.Fs.remove("ket-data/pending.wal")?
+}
+
+fn recover() needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let wal = "ket-data/pending.wal"
+    if !std.sys.Fs.exists(wal)? { return }
+    let bytes = std.sys.Fs.read(wal)?
+    let db = decode(bytes)?
+    if !valid_name(db.name) { fail std.Malformed { at: 0 } }
+    std.sys.Fs.write("ket-data/${db.name}.ket", bytes)?
+    std.sys.Fs.remove(wal)?
+}
+
+// The CLI and all server workers share this lock across processes.
+fn locked(method: str, path: str, body: str) -> Reply needs { std.sys.Fs, std.os.Libc } fails { std.os.Errno, std.sys.IoError, std.Malformed } {
+    std.sys.Fs.make_dir_all("ket-data")?
+    let read = method == "GET" || (method == "POST" && path.ends_with("/search"))
+    if read && std.sys.Fs.exists("ket-data/write.lock")? {
+        let reader = std.os.open("ket-data/write.lock", std.os.O_RDONLY, 0)?
+        defer { std.os.close(move reader)? }
+        std.os.flock(reader, .Shared)?
+        if !std.sys.Fs.exists("ket-data/pending.wal")? { return dispatch(method, path, body) }
+        // Leave the shared lock before taking exclusive ownership for recovery.
+    }
+    let guard = std.os.lock_file_blocking("ket-data/write.lock")?
+    defer { std.os.close(move guard)? }
+    recover()?
+    dispatch(method, path, body)
+}
+
+fn execute(method: str, path: str, body: str) -> Reply needs { std.sys.Fs, std.os.Libc } {
+    locked(method, path, body) ?? problem(500, "storage lock or recovery failed")
+}
